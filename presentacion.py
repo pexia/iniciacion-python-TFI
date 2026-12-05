@@ -21,22 +21,24 @@ def delimiter():
 
     No recibe parámetros ni depende de nada externo: siempre devuelve
     el mismo string. Convertirla en función (en vez de una variable
-    global) evita que mostrar_lista, buscar_producto y eliminar_producto
-    dependan de una variable definida en otro punto del archivo.
+    global) evita que las funciones de logica.py dependan de una
+    variable definida en otro punto del archivo.
     """
     return COLOR_DELIMITADOR + "*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°*°"
 
 def header():
     """Devuelve el encabezado de columnas de la tabla de productos.
 
-    Los anchos de columna (<2, <10, ^10, >4) están hardcodeados aquí y
-    deben coincidir con los que usa formato_producto() para que las
-    columnas queden alineadas; si se cambia uno hay que cambiar el otro
-    a mano, no están vinculados automáticamente.
+    Los anchos de columna (ID <4, nombre <16, categoría <16, precio <12,
+    fecha <18) están hardcodeados aquí y deben coincidir con los de
+    formato_producto() y con logica._imprimir_fila() (que imprime el ID
+    con ancho <4) para que las columnas queden alineadas; no están
+    vinculados automáticamente.
     """
-    return COLOR_TITULO + f"{'N°':<2} | {'Nombre':<16} | {'Categoría':<16} | {'Precio':<8} | {'Fecha      | Hora':<18}"
+    return COLOR_TITULO + f"{'ID':<4} | {'Nombre':<16} | {'Categoría':<16} | {'Precio':<12} | {'Fecha      | Hora':<18}"
 
 def formato_fecha(fecha):
+    """Convierte un datetime en el texto 'dd/mm/aaaa | hh:mm' para mostrar en pantalla."""
     return fecha.strftime("%d/%m/%Y | %H:%M")
     
 
@@ -44,20 +46,20 @@ def formato_fecha(fecha):
 def formato_producto(prod):
     """Arma la línea de texto con los datos de un producto, lista para imprimir.
 
-    Centraliza el formato que antes estaba repetido en varios lugares
-    del código: cualquier función que necesite mostrar un producto
-    (mostrar_lista, buscar_producto, eliminar_producto, agregar_producto)
-    pasa por acá, así que un cambio de formato solo se hace en un lugar.
-    Asume que prod trae exactamente las keys 'name', 'category' y
-    'price' — si falta alguna, la función lanza KeyError en vez de
-    fallar silenciosamente.
+    Centraliza el formato: cualquier función que necesite mostrar un
+    producto (mostrar_lista, buscar_producto, agregar_producto,
+    modificar_producto, eliminar_producto) pasa por acá, así que un
+    cambio de formato solo se hace en un lugar. Asume que prod trae las
+    keys 'name', 'category', 'price' (un Decimal, se muestra con 2 decimales) y 'date' (un datetime) — si falta
+    alguna, la función lanza KeyError en vez de fallar silenciosamente.
+    Los productos que vienen de base_datos ya cumplen esto.
 
     Args:
-        prod (dict): diccionario de producto con keys 'name', 'category', 'price'.
+        prod (dict): diccionario de producto con keys 'name', 'category',
+            'price' y 'date'.
 
     Returns:
-        str: la fila formateada, sin el número de índice (ese se agrega
-            afuera, en quien llama).
+        str: la fila formateada, sin el ID (ese se agrega afuera, en quien llama).
     """
-    return f"{COLOR_DATO}{prod['name'].capitalize():<16} {COLOR_DELIMITADOR}| {COLOR_DATO}{prod['category'].capitalize():<16} {COLOR_DELIMITADOR}| {COLOR_PRECIO}${prod['price']:<7} {COLOR_DELIMITADOR}| {COLOR_DATO}{formato_fecha(prod['date']):<18}"
-
+    precio_txt = f"${prod['price']:.2f}"
+    return f"{COLOR_DATO}{prod['name'].capitalize():<16} {COLOR_DELIMITADOR}| {COLOR_DATO}{prod['category'].capitalize():<16} {COLOR_DELIMITADOR}| {COLOR_PRECIO}{precio_txt:<12} {COLOR_DELIMITADOR}| {COLOR_DATO}{formato_fecha(prod['date']):<18}"

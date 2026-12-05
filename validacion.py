@@ -1,38 +1,51 @@
 #INGRESOS Y VALIDACIONES
+import re
+from decimal import Decimal
+import base_datos
 from presentacion import COLOR_ERROR, COLOR_ADVERTENCIA, COLOR_INPUT
 
-def ingresar_validar_num_positivo(campo):
-    """Pide un input por teclado y lo acepta solo si es un entero positivo.
+def ingresar_validar_precio(campo, actual=None):
+    """Pide un precio y lo acepta solo si es un número positivo con hasta 2 decimales.
 
-    La validación se hace en dos pasos encadenados con 'and': primero
-    user_input.isdigit() descarta cualquier string que no sea una
-    secuencia de dígitos (negativos, decimales, texto, vacío), y recién
-    si eso es True se evalúa int(user_input) > 0, que descarta el caso
-    particular "0". El bucle while True no tiene condición de corte
-    propia: la única forma de salir es con el return dentro del if,
-    por lo que la función jamás termina sin haber conseguido un valor
-    válido (no hay opción de cancelar).
+    Reemplaza a la validación de enteros (isdigit): ahora se usa una
+    expresión regular, r'\\d{1,12}([.]\\d{1,2})?'. Significa: de 1 a 12
+    dígitos, y opcionalmente un punto seguido de 1 o 2 decimales.
+    fullmatch exige que TODO el texto cumpla el patrón, así que
+    descarta negativos, letras, notación científica ("1e5"), separador
+    de miles y 3 o más decimales. Antes se cambia la coma por punto,
+    porque en Argentina es habitual escribir 125,50. El tope de 12
+    dígitos evita desbordar el entero de 64 bits de SQLite al convertir
+    a centavos.
+
+    Se devuelve un Decimal (no un float) para no arrastrar errores de
+    coma flotante. Luego se descarta el "0" / "0.00" con > 0.
+
+    Si se pasa 'actual' (modo edición), dejar el input vacío devuelve
+    ese valor actual.
 
     Args:
-        campo (str): nombre del campo, usado solo para armar los mensajes
-            que ve el usuario (no afecta la validación).
+        campo (str): nombre del campo, usado solo para armar los mensajes.
+        actual (Decimal | None): valor vigente; None en modo alta.
 
     Returns:
-        int: el número ingresado, ya convertido desde el string crudo del input.
+        Decimal: el precio ingresado (o 'actual' si se dejó vacío en modo edición).
     """
+    sufijo = f" [actual: {actual:.2f} | ENTER para mantener]" if actual is not None else ""
     while True:
-        user_input = input(COLOR_INPUT + f"Ingrese {campo} del producto \n").strip()
-        if user_input.isdigit() and int(user_input) > 0:
-            return int(user_input)
-        print(COLOR_ERROR + f"El valor ingresado para {campo} no es valido, ingrese un numero mayor a 0 \n")
+        user_input = input(COLOR_INPUT + f"Ingrese {campo} del producto (ej: 1250.50){sufijo} \n").strip()
+        if actual is not None and not user_input:
+            return actual
+        texto = user_input.replace(",", ".")
+        if re.fullmatch(r"\d{1,12}([.]\d{1,2})?", texto) and Decimal(texto) > 0:
+            return Decimal(texto)
+        print(COLOR_ERROR + f"El valor ingresado para {campo} no es valido, ingrese un numero mayor a 0 con hasta 2 decimales \n")
 
 def ingresar_num_validar_rango(start,stop,input_message,permitir_salir = False):
     """Pide un entero y lo valida contra un rango cerrado [start, stop].
 
     Es una versión parametrizable de ingresar_validar_num_positivo: en
     vez de un piso fijo en 0, el rango lo define quien llama a la función
-    (por eso sirve tanto para el menú, con range(0,5), como para elegir
-    un índice a borrar, con range(1, len(lista)+1)). El parámetro
+    (ahora se usa para el menú, con range(0,5)). El parámetro
     permitir_salir cambia el comportamiento del bucle: en False, un
     input vacío simplemente no matchea isdigit() y cae al mensaje de
     error, haciendo loop indefinido; en True, el input vacío se
@@ -40,14 +53,11 @@ def ingresar_num_validar_rango(start,stop,input_message,permitir_salir = False):
     devolviendo False, que el código que llama puede usar como señal de
     "el usuario canceló". Importante: como False y 0 son indistinguibles
     en un 'if delet_num:', esta función no debería usarse con
-    permitir_salir=True en un rango que incluya el 0 como opción válida,
-    porque un 0 válido y una cancelación se verían iguales para quien
-    llama.
+    permitir_salir=True en un rango que incluya el 0 como opción válida.
 
     Args:
         start (int): límite inferior del rango, inclusive.
-        stop (int): límite superior del rango, inclusive (se le suma 1
-            internamente para que range() lo incluya).
+        stop (int): límite superior del rango, inclusive.
         input_message (str): texto que se muestra al pedir el input.
         permitir_salir (bool): si es True, dejar el input vacío corta el
             bucle devolviendo False en vez de seguir pidiendo.
@@ -64,53 +74,74 @@ def ingresar_num_validar_rango(start,stop,input_message,permitir_salir = False):
             return int(user_input)   
         print(COLOR_ERROR + f"Por favor, ingrese una opcion valida (entre {start} y {stop}) \n")
 
-def ingresar_validar_str(campo):
+def ingresar_validar_str(campo, actual=None):
     """Pide un texto y lo acepta solo si queda contenido tras normalizarlo.
 
     La normalización (.strip().lower()) ocurre antes de la validación,
-    no después: esto significa que un input de solo espacios (" ") se
-    normaliza a "" y es rechazado igual que un input realmente vacío,
-    aunque a simple vista el usuario haya "escrito algo". No hay
-    restricción sobre qué caracteres son válidos más allá de "no estar
-    vacío", así que números, símbolos o una sola letra pasan la
-    validación sin problema.
+    no después: un input de solo espacios (" ") se normaliza a "" y es
+    rechazado igual que un input realmente vacío. No hay restricción
+    sobre qué caracteres son válidos más allá de "no estar vacío".
+
+    Si se pasa 'actual' (modo edición), dejar el input vacío devuelve
+    ese valor actual en vez de rechazarlo.
 
     Args:
         campo (str): nombre del campo, usado solo para los mensajes al usuario.
+        actual (str | None): valor vigente del campo; None en modo alta.
 
     Returns:
         str: el texto ingresado, en minúsculas y sin espacios en los extremos.
     """
+    sufijo = f" [actual: {actual} | ENTER para mantener]" if actual is not None else ""
     while True:
-        user_input = input(COLOR_INPUT + f"Ingrese {campo} del producto \n").strip().lower()
+        user_input = input(COLOR_INPUT + f"Ingrese {campo} del producto{sufijo} \n").strip().lower()
+        if actual is not None and not user_input:
+            return actual
         if user_input:
             return user_input
         print(COLOR_ERROR + f"Debe ingresar {campo}, vuelva a intentar \n")
 
-def comprobar_repetido(value,target_list,key):
-    """Chequea si algún diccionario de la lista ya tiene ese valor en esa key.
+def comprobar_repetido(nombre, excluir_id=None):
+    """Chequea en la base si ya existe un producto con ese nombre.
 
-    Usa any() con una expresión generadora en vez de un bucle for con
-    bandera: any() recorre target_list evaluando prod[key] == value para
-    cada prod, y corta en cuanto encuentra el primer True, sin necesidad
-    de revisar el resto de la lista. Si target_list está vacía, any()
-    sobre un generador vacío da False por definición, así que la función
-    nunca falla por lista vacía. Nótese que esta función no es exclusiva
-    de "nombres de producto": al recibir key como parámetro, serviría
-    para chequear duplicados sobre cualquier clave del diccionario, no
-    solo 'name'.
+    Antes recorría una lista en memoria con any(); ahora la búsqueda la
+    hace SQLite (base_datos.existe_nombre), así no hace falta cargar
+    todos los productos para saber si uno está repetido.
 
     Args:
-        value: el valor a buscar.
-        target_list (list): lista de diccionarios donde buscar.
-        key: la clave del diccionario cuyo valor se compara contra value.
+        nombre (str): nombre a buscar, ya normalizado.
+        excluir_id (int | None): id a ignorar (al modificar un producto,
+            para que no choque consigo mismo).
 
     Returns:
-        bool: True si ya existe un elemento con ese valor en esa key,
-            False si la lista está vacía o ninguno coincide.
+        bool: True si ya existe (e imprime la advertencia), False si no.
     """
-    if any(prod[key] == value for prod in target_list): #any reemplaza la iteracion, True si algun prod en la lista cumple con la condicion
-            print(COLOR_ADVERTENCIA + f"El producto '{value.capitalize()}' ya se encuentra registrado, vuelva a intentar\n")
-            return True
-    else:
-        return False
+    if base_datos.existe_nombre(nombre, excluir_id):
+        print(COLOR_ADVERTENCIA + f"El producto '{nombre.capitalize()}' ya se encuentra registrado, vuelva a intentar\n")
+        return True
+    return False
+
+def ingresar_producto_existente(input_message):
+    """Pide un ID y devuelve el producto correspondiente de la base.
+
+    Reemplaza al viejo "validar contra range(1, len(lista)+1)": los IDs
+    de una base de datos no son consecutivos (si se borra el 2, queda
+    1, 3, 4...), así que la validación correcta es consultar si el ID
+    existe, no compararlo contra un rango.
+
+    El límite de 18 dígitos evita un OverflowError: SQLite solo maneja
+    enteros de hasta 64 bits.
+
+    Returns:
+        dict | None: el producto encontrado, o None si el usuario canceló
+            con un enter vacío.
+    """
+    while True:
+        user_input = input(COLOR_INPUT + f"{input_message} \n").strip()
+        if not user_input:
+            return None
+        if user_input.isdigit() and len(user_input) <= 18:
+            producto = base_datos.obtener_producto(int(user_input))
+            if producto:
+                return producto
+        print(COLOR_ERROR + "No existe un producto con ese ID, vuelva a intentar \n")

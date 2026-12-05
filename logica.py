@@ -1,145 +1,141 @@
+import base_datos
 import validacion
 from presentacion import COLOR_DELIMITADOR, COLOR_DATO, COLOR_EXITO, COLOR_ADVERTENCIA, COLOR_TITULO, COLOR_INPUT, formato_producto, header, delimiter
-import datetime
-def nuevo_item(product_list):
-    """Da de alta productos en product_list hasta que el usuario corta con un enter vacío.
+
+def _imprimir_fila(prod):
+    """Imprime una fila de la tabla: ID de la base + datos del producto.
+
+    Centraliza lo que antes se repetía (con formatos distintos) en
+    mostrar_lista y buscar_producto. El ancho <4 del ID debe coincidir
+    con el del header() en presentacion.py.
+    """
+    print(COLOR_DATO + f"{prod['id']:<4} {COLOR_DELIMITADOR}| {formato_producto(prod)}")
+
+# ---------- CREATE ----------
+def nuevo_item():
+    """Da de alta productos en la base hasta que el usuario corta con un enter vacío.
 
     Es un bucle de "carga continua": después de agregar un producto no
     vuelve al menú, sigue preguntando por el siguiente nombre. El único
-    punto de salida es el 'if not name_input: break' al principio del
-    loop; el resto de los pasos (categoría, precio) se piden siempre
-    después de superar ese chequeo y el de comprobar_repetido, por lo
-    que un nombre repetido hace 'continue' y salta directo a pedir un
-    nombre nuevo, sin tocar categoría ni precio en ese intento. Modifica
-    product_list in place (vía agregar_producto) y no retorna nada.
-
-    Args:
-        product_list (list): lista de productos que se va a modificar
-            agregándole los productos nuevos.
+    punto de salida es el 'if not name_input: break'; un nombre repetido
+    hace 'continue' y salta directo a pedir un nombre nuevo, sin tocar
+    categoría ni precio en ese intento. Ya no recibe una lista: los
+    datos viven en la base y persisten entre ejecuciones.
     """
     print(COLOR_TITULO + "<<AGREGAR PRODUCTOS>>")
     print(delimiter())
     while True:
-        #entradas y validaciones
         name_input = input(f"{COLOR_INPUT}Ingrese el nombre del producto | PRESIONE ENTER PARA VOLVER AL MENU \n").strip().lower()
-        if not name_input: #finaliza la funcion si la entrada esta vacia
+        if not name_input:
             break
-        if validacion.comprobar_repetido(name_input,product_list,'name'): #reinicia el bucle si el nombre del producto esta repetido
+        if validacion.comprobar_repetido(name_input):
             continue
         category_input = validacion.ingresar_validar_str('categoria')
-        price_input = validacion.ingresar_validar_num_positivo('precio')
-        #agrega producto e imprime en pantalla
-        agregar_producto(name_input,category_input,price_input,product_list)
-    
-def agregar_producto(name,cate,price,lista):
-    """Arma el diccionario de un producto y lo suma a la lista recibida.
+        price_input = validacion.ingresar_validar_precio('precio')
+        agregar_producto(name_input, category_input, price_input)
 
-    Es el único punto del programa donde se decide la forma del
-    diccionario de producto (las keys 'name', 'category', 'price'); si
-    en algún momento se agrega un campo nuevo al producto, es acá donde
-    hay que tocar. lista.append() modifica la lista original in place
-    (no crea una copia), por eso nuevo_item ve reflejado el cambio sin
-    necesidad de reasignar nada.
+def agregar_producto(name, cate, price):
+    """Guarda el producto en la base e imprime la confirmación.
 
-    Args:
-        name (str): nombre del producto, ya normalizado.
-        cate (str): categoría del producto, ya normalizada.
-        price (int): precio del producto, ya validado como entero positivo.
-        lista (list): lista a la que se agrega el diccionario resultante.
+    La forma del producto (columnas) ahora se define en la tabla, dentro
+    de base_datos.crear_tabla(); si se agrega un campo nuevo hay que
+    tocar ahí, en insertar_producto y en actualizar_producto.
     """
-    creation_date = datetime.datetime.now()
-    producto = {'name' : name,
-                'category': cate,
-                'price' : price,
-                'date' : creation_date
-                }
-    lista.append(producto)
+    producto = base_datos.insertar_producto(name, cate, price)
     print(COLOR_EXITO + f"Agregado: {formato_producto(producto)} \n")
 
-def mostrar_lista(product_list):
-    """Imprime todos los productos de la lista, numerados desde 1.
+# ---------- READ ----------
+def mostrar_lista():
+    """Imprime todos los productos guardados en la base, con su ID real.
 
-    enumerate() entrega índices desde 0, pero se imprime index+1 para
-    que la numeración que ve el usuario empiece en 1; esa numeración es
-    solo visual acá, no se usa para nada más dentro de esta función (a
-    diferencia de eliminar_producto, donde ese +1/-1 sí es funcional).
-    Si la lista está vacía, no llega a imprimir ni el header ni el
-    delimiter, solo el aviso.
-
-    Args:
-        product_list (list): lista de productos a mostrar.
+    La columna ahora es el ID de la base (no una numeración visual
+    1..N), porque ese mismo ID es el que se usa para modificar o eliminar.
     """
     print(COLOR_TITULO + "<<LISTA DE PRODUCTOS>>")
     print("\n")
+    product_list = base_datos.obtener_productos()
     if not product_list:
         print(COLOR_ADVERTENCIA + "La lista se encuentra vacia, agregue productos y vuelva a intentar \n")
     else:
         print(header())
         print(delimiter())
-        for index, prod in enumerate(product_list):
-            print(COLOR_DATO + f"{index+1:<2} {COLOR_DELIMITADOR}| {formato_producto(prod)}")
+        for prod in product_list:
+            _imprimir_fila(prod)
 
-def buscar_producto(product_list):
-    """Busca productos por coincidencia parcial de nombre, repitiendo la búsqueda hasta un enter vacío.
+def buscar_producto():
+    """Busca productos por coincidencia parcial de nombre, repitiendo hasta un enter vacío.
 
-    El operador 'in' sobre strings hace matching por substring, no por
-    igualdad: buscar "cam" encuentra tanto "campera" como "remera
-    camuflada". Por eso el bucle interno recorre toda la lista sin
-    cortar con break aunque ya haya encontrado una coincidencia — puede
-    haber varias y se muestran todas. encontrado es una bandera que se
-    resetea en cada vuelta del while externo (una por cada término
-    buscado) y solo sirve para decidir si, al final de recorrer la
-    lista completa, hay que avisar "no se encontraron coincidencias".
-    A diferencia de nuevo_item, acá el header y el delimiter se
-    reimprimen en cada búsqueda nueva, no una sola vez al entrar a la
-    función.
-
-    Args:
-        product_list (list): lista de productos donde buscar.
+    La coincidencia parcial ahora la resuelve SQLite (instr) en vez de
+    un bucle for con 'in'; el resultado es el mismo: "cam" encuentra
+    "campera" y "remera camuflada". Se muestran todas las coincidencias.
     """
-    if not product_list:
+    if base_datos.contar_productos() == 0:
         print(COLOR_ADVERTENCIA + "La lista se encuentra vacia, agregue productos y vuelva a intentar \n")
-    else:
-        print(COLOR_TITULO + "<<BUSCAR PRODUCTOS>>  ")
+        return
+    print(COLOR_TITULO + "<<BUSCAR PRODUCTOS>>  ")
+    print(delimiter())
+    while True:
+        search = input(f"{COLOR_INPUT}Escriba el nombre del producto | PRESIONE ENTER PARA VOLVER AL MENU \n").strip().lower()
+        if not search:
+            break
+        resultados = base_datos.buscar_productos(search)
+        if not resultados:
+            print(COLOR_ADVERTENCIA + ">> No se encontraron coincidencias \n")
+            continue
+        print(header())
         print(delimiter())
-        while True:
-            search = input(f"{COLOR_INPUT}Escriba el nombre del producto | PRESIONE ENTER PARA VOLVER AL MENU \n").strip().lower()
-            if not search: #validacion, si esta vacio sale del bucle
-                break
-            encontrado = False
-            print(header())
-            print(delimiter())
-            for index, prod in enumerate(product_list):
-                if search in prod['name']:
-                    print(f"{index+1:<2}) {formato_producto(prod)}")
-                    encontrado = True
-                #al no usar break y usar ''in'' el bucle continua aunque encuentre un resultado, mostrando todos los resultados que contenga la entrada
-            if not encontrado:
-                print(COLOR_ADVERTENCIA + ">> No se encontraron coincidencias \n")
+        for prod in resultados:
+            _imprimir_fila(prod)
 
-def eliminar_producto(product_list):
-    """Borra de product_list el producto cuyo número de orden indique el usuario.
+# ---------- UPDATE ----------
+def modificar_producto():
+    """Modifica nombre, categoría y/o precio de un producto existente (opción nueva).
 
-    Delega toda la validación del número en ingresar_num_validar_rango,
-    pasándole permitir_salir=True para poder cancelar con un enter
-    vacío (que esa función devuelve como False). El rango válido es
-    1 a len(product_list) porque la numeración que ve el usuario
-    empieza en 1, pero product_list.pop() necesita un índice que
-    empiece en 0 — por eso se le resta 1 (delet_num-1) justo antes de
-    usarlo. El 'if delet_num:' funciona porque False es la única salida
-    "no numérica" posible de ingresar_num_validar_rango en este
-    contexto (el rango empieza en 1, nunca devuelve 0), así que no hay
-    ambigüedad entre "cancelado" y "eligió la opción 0".
-
-    Args:
-        product_list (list): lista de productos de la que se eliminará un elemento.
+    Flujo: se muestra la lista, se pide el ID (enter vacío cancela) y
+    se pide cada campo con su valor actual como referencia; dejar un
+    campo vacío lo mantiene igual. Al cambiar el nombre se verifica que
+    no choque con OTRO producto (excluir_id), pero conservar el propio
+    nombre es válido. La fecha de alta no se modifica.
     """
-    if not product_list:
+    if base_datos.contar_productos() == 0:
+        print(COLOR_ADVERTENCIA + "La lista se encuentra vacia, no es posible modificar productos \n")
+        return
+    print(COLOR_TITULO + "<<MODIFICAR PRODUCTO>>  ")
+    print(delimiter())
+    mostrar_lista()
+    producto = validacion.ingresar_producto_existente("Ingrese el ID del producto a modificar | PRESIONE ENTER PARA VOLVER AL MENU")
+    if not producto:
+        return
+    while True:
+        nuevo_nombre = validacion.ingresar_validar_str('nombre', actual=producto['name'])
+        if not validacion.comprobar_repetido(nuevo_nombre, excluir_id=producto['id']):
+            break
+    nueva_categoria = validacion.ingresar_validar_str('categoria', actual=producto['category'])
+    nuevo_precio = validacion.ingresar_validar_precio('precio', actual=producto['price'])
+    if base_datos.actualizar_producto(producto['id'], nuevo_nombre, nueva_categoria, nuevo_precio):
+        actualizado = {**producto, 'name': nuevo_nombre, 'category': nueva_categoria, 'price': nuevo_precio}
+        print(COLOR_EXITO + f"Producto modificado: {formato_producto(actualizado)} \n")
+
+# ---------- DELETE ----------
+def eliminar_producto():
+    """Borra de la base el producto cuyo ID indique el usuario, previa confirmación.
+
+    Como el borrado ahora es permanente (queda en el archivo .db), se
+    agrega una confirmación s/n. El ID se valida contra la base con
+    ingresar_producto_existente; un enter vacío cancela.
+    """
+    if base_datos.contar_productos() == 0:
         print(COLOR_ADVERTENCIA + "La lista se encuentra vacia, no es posible eliminar productos \n")
+        return
+    print(COLOR_TITULO + "<<ELIMINAR PRODUCTO>>  ")
+    print(delimiter())
+    mostrar_lista()
+    producto = validacion.ingresar_producto_existente("Ingrese el ID del producto a eliminar | PRESIONE ENTER PARA VOLVER AL MENU")
+    if not producto:
+        return
+    confirmar = input(f"{COLOR_INPUT}¿Eliminar '{producto['name'].capitalize()}'? (s/n) \n").strip().lower()
+    if confirmar == 's':
+        if base_datos.eliminar_producto(producto['id']):
+            print(COLOR_EXITO + f"Producto eliminado: {formato_producto(producto)}")
     else:
-        print(COLOR_TITULO + "<<ELIMINAR PRODUCTO>>  ")
-        print(delimiter())
-        delet_num = validacion.ingresar_num_validar_rango(1,len(product_list),"Ingrese el n° identificador del producto | PRESIONE ENTER PARA VOLVER AL MENU \n",permitir_salir=True)
-        if delet_num:
-            deleted = product_list.pop(delet_num-1)
-            print(COLOR_EXITO + f"Producto eliminado: {formato_producto(deleted)}")
+        print(COLOR_ADVERTENCIA + "Eliminación cancelada \n")
